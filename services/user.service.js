@@ -41,8 +41,11 @@ const registerUser = async (userData) => {
   }
 
   const passwordHash = await bcrypt.hash(userData.password, 10);
+  // Solo se copian estos campos: el resto lo gestiona el servidor.
   const createdUser = await User.create({
-    ...userData,
+    name: userData.name,
+    image: userData.image,
+    email: userData.email,
     // El rol siempre es "user" en el registro público.
     role: "user",
     password: passwordHash,
