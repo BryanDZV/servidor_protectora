@@ -1,7 +1,7 @@
 # Backend - Protectora de Animales (BFF)
 
 Servidor **Backend for Frontend (BFF)** para una aplicación de adopciones.
-El frontend será Angular 21.
+El frontend es Angular 21 ([repositorio](https://github.com/BryanDZV/Protectora) · [demo](https://protectora-orcin.vercel.app)).
 
 Sigue el principio de **única fuente de verdad**:
 
@@ -11,6 +11,20 @@ Sigue el principio de **única fuente de verdad**:
 El frontend nunca llama a RescueGroups directamente: pide a esta API, que se
 encarga de llamar a RescueGroups, normalizar la respuesta y cruzarla con los
 datos locales (favoritos, formularios, adopciones).
+
+## Vista general
+
+```mermaid
+flowchart LR
+    U["Usuario"] --> F["Frontend Angular 21"]
+    F -->|"HTTP + cookie jwt"| B["API Express (este repo)"]
+    B -->|"animales y fotos"| R[("RescueGroups.org")]
+    B -->|"usuarios y formularios"| M[("MongoDB")]
+```
+
+**En una frase:** los animales vienen de fuera, lo que hacen los usuarios se guarda en MongoDB y la API junta las dos cosas.
+
+> **¿Vuelves al proyecto después de un tiempo?** Mira este diagrama, luego [Recorrido de una petición](#recorrido-de-una-petición) y por último [Flujos principales](#flujos-principales).
 
 ## Tecnologías
 
@@ -112,6 +126,124 @@ Postman o apps móviles.
   "pagination": { "totalItems": 42, "currentPage": 1, "totalPages": 5, "limit": 10 }
 }
 ```
+
+## Recorrido de una petición
+
+```mermaid
+flowchart LR
+    P["Petición"] --> C["CORS, JSON y cookies"]
+    C --> RT["routes/"]
+    RT --> A{"¿Ruta protegida?"}
+    A -->|"obligatoria"| IA["isAuth"]
+    A -->|"opcional"| IO["isAuthOptional"]
+    A -->|"no"| CT["controllers/"]
+    IA --> CT
+    IO --> CT
+    CT --> SV["services/"]
+    SV --> D[("MongoDB / RescueGroups")]
+    CT -.->|"error"| EH["errorHandler"]
+```
+
+## Flujos principales
+
+### Login y sesión
+
+```mermaid
+sequenceDiagram
+    actor U as Usuario
+    participant F as Angular
+    participant A as API
+    participant M as MongoDB
+    U->>F: email y contraseña
+    F->>A: POST /user/login
+    A->>M: busca el usuario por email
+    A->>A: compara con bcrypt
+    alt credenciales correctas
+        A-->>F: 200 con el usuario y cookie jwt httpOnly
+    else incorrectas
+        A-->>F: 401
+    end
+    F->>A: POST /user/checksession (envía la cookie)
+    A-->>F: usuario de la sesión
+```
+
+### Listar animales
+
+```mermaid
+sequenceDiagram
+    participant F as Angular
+    participant A as API
+    participant R as RescueGroups
+    participant M as MongoDB
+    F->>A: GET /animales
+    opt hay sesión válida
+        A->>M: carga el usuario y sus favoritos
+    end
+    A->>R: pide la página de animales
+    R-->>A: datos externos
+    A->>M: formularios y adopciones de esos IDs
+    A->>A: normaliza y añade isFavorite y localAdoptionStatus
+    A-->>F: data + pagination
+```
+
+### Solicitar una adopción
+
+```mermaid
+sequenceDiagram
+    participant F as Angular
+    participant A as API
+    participant M as MongoDB
+    F->>A: POST /form (con cookie)
+    A->>A: isAuth identifica al usuario
+    alt falta animalExternalId
+        A-->>F: 400
+    else datos correctos
+        A->>M: transacción: crea el formulario y actualiza el usuario
+        A-->>F: formulario creado
+    end
+```
+
+> ⚠️ `POST /form` usa una **transacción**, así que MongoDB tiene que ser un *replica set* (Atlas lo es). Con un MongoDB local suelto, fallará.
+
+### Estado de un animal
+
+El estado local no se guarda, se calcula en cada consulta:
+
+```mermaid
+flowchart TD
+    I["ID del animal"] --> P{"¿Está en pets de algún usuario?"}
+    P -->|"sí"| AD["Adoptado"]
+    P -->|"no"| Q{"¿Tiene algún formulario?"}
+    Q -->|"sí"| RE["Reservado"]
+    Q -->|"no"| NU["null: se mantiene el estado de RescueGroups"]
+```
+
+## Modelo de datos
+
+```mermaid
+erDiagram
+    USER ||--o{ ADOPTIONFORM : envia
+    USER {
+        string name
+        string email
+        string password
+        string role
+        array favPets
+        array inProcessPets
+        array pets
+        array info
+    }
+    ADOPTIONFORM {
+        objectId user
+        string animalExternalId
+        string telf
+        string dni
+        string city
+        string tipoVivienda
+    }
+```
+
+El diagrama de `ADOPTIONFORM` muestra solo los campos principales. Los animales no tienen colección: se referencian por su ID de RescueGroups.
 
 ## Cómo está organizado
 
@@ -254,3 +386,7 @@ Notas:
 - `app.js` configura Express y exporta la app; `script.js` conecta a Mongo y
   levanta el servidor (los tests pueden importar `app.js` sin arrancarlo).
 - La configuración está centralizada en `config/`; ningún otro módulo lee `process.env`.
+
+## Pendiente
+
+- [ ] Pruebas automatizadas de autenticación, permisos y formularios.
