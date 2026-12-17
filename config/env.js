@@ -35,7 +35,7 @@ const config = {
     apiUrl:
       process.env.RESCUEGROUPS_API_URL ||
       "https://api.rescuegroups.org/http/v2.json",
-    apiKey: process.env.RESCUEGROUPS_APIKEY || "nOnXnixt",
+    apiKey: process.env.RESCUEGROUPS_APIKEY,
   },
   frontendUrl: process.env.FRONTEND_URL || "https://protectora-orcin.vercel.app",
   seedReset: process.env.SEED_RESET || "collections",
